@@ -1,0 +1,106 @@
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python:
+    name: Python (${{ matrix.component }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        component: [api, agent]
+    defaults:
+      run:
+        working-directory: ${{ matrix.component }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: ${{ matrix.component }}/pyproject.toml
+
+      - name: Install
+        run: pip install -e '.[dev]'
+
+      - name: Lint
+        run: |
+          ruff check --output-format=github .
+          ruff format --check .
+
+      - name: Unit tests
+        run: pytest -q
+
+  docker:
+    name: Docker build (${{ matrix.image }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: api
+            context: api
+          - image: prometheus
+            context: monitoring/prometheus
+          - image: grafana
+            context: monitoring/grafana
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate Prometheus config
+        if: matrix.image == 'prometheus'
+        run: |
+          docker run --rm -v "$PWD/monitoring/prometheus:/cfg:ro" --entrypoint promtool \
+            prom/prometheus:v3.5.0 check config /cfg/prometheus.yml
+
+      - name: Validate Grafana dashboards are valid JSON
+        if: matrix.image == 'grafana'
+        run: for f in monitoring/grafana/dashboards/*.json; do jq empty "$f"; done
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          push: false
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+
+  terraform:
+    name: Terraform (${{ matrix.layer }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        layer: [bootstrap]   # base and app are added as they are written
+    defaults:
+      run:
+        working-directory: terraform/${{ matrix.layer }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "~1.15"
+
+      - name: terraform fmt
+        run: terraform fmt -check -recursive -diff
+
+      - name: terraform init (no backend)
+        run: terraform init -backend=false -input=false
+
+      - name: terraform validate
+        run: terraform validate -no-color

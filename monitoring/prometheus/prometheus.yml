@@ -1,0 +1,17 @@
+# All containers share one network namespace, both in docker-compose (network_mode: service:api)
+# and in the ECS Fargate task (awsvpc). So every target is localhost, and the same config
+# works in both places.
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels:
+    project: netpulse
+
+scrape_configs:
+  - job_name: netpulse-api
+    static_configs:
+      - targets: ["localhost:8000"]
+
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]

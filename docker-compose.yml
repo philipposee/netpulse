@@ -1,0 +1,40 @@
+# Local version of the cloud stack.
+#
+# prometheus and grafana join the api container's network namespace
+# (network_mode: service:api), exactly like containers in one ECS Fargate task
+# (awsvpc). They all talk over localhost, so the same configs and images run
+# unchanged in both places. Ports are therefore published on the api service.
+#
+# Like the cloud environment, nothing is persisted: `docker compose down` wipes all data.
+
+name: netpulse
+
+services:
+  api:
+    build: ./api
+    image: ghcr.io/philipposee/netpulse-api:local
+    environment:
+      NETPULSE_API_TOKEN: ${NETPULSE_API_TOKEN:?set NETPULSE_API_TOKEN in .env}
+      NETPULSE_METRIC_TTL_SECONDS: "120"
+    ports:
+      - "127.0.0.1:${NETPULSE_API_PORT:-8000}:8000"          # FastAPI
+      - "127.0.0.1:${NETPULSE_PROMETHEUS_PORT:-9090}:9090"   # Prometheus UI (local debugging only; not exposed in the cloud)
+      - "127.0.0.1:${NETPULSE_GRAFANA_PORT:-3000}:3000"      # Grafana
+
+  prometheus:
+    build: ./monitoring/prometheus
+    image: ghcr.io/philipposee/netpulse-prometheus:local
+    network_mode: service:api
+    depends_on:
+      api:
+        condition: service_healthy
+
+  grafana:
+    build: ./monitoring/grafana
+    image: ghcr.io/philipposee/netpulse-grafana:local
+    network_mode: service:api
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
+    depends_on:
+      - prometheus

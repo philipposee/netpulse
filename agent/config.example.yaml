@@ -1,0 +1,29 @@
+# Copy to config.yaml and adjust. config.yaml is git-ignored (it describes your home network).
+# The API token is NOT stored here: export NETPULSE_TOKEN in your shell.
+# NETPULSE_API_URL, if set, overrides api_url (e.g. the API Gateway URL after a cloud deploy).
+
+agent_id: home-mac
+api_url: http://localhost:8000
+interval_seconds: 30
+
+ping:
+  count: 5
+  targets:
+    - { name: router,     host: 192.168.1.1 }   # change to your gateway IP
+    - { name: cloudflare, host: 1.1.1.1 }
+    - { name: google-dns, host: 8.8.8.8 }
+
+dns:
+  resolvers:
+    - { name: router,     address: 192.168.1.1 }
+    - { name: cloudflare, address: 1.1.1.1 }
+    - { name: google,     address: 8.8.8.8 }
+  queries:
+    - github.com
+    - www.google.com
+
+http:
+  targets:
+    - { name: google, url: "https://www.google.com" }
+    - { name: github, url: "https://github.com" }
+    - { name: aws,    url: "https://aws.amazon.com" }
