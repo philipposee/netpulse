@@ -6,12 +6,11 @@ resource "aws_iam_openid_connect_provider" "github" {
 }
 
 locals {
-  repo_full = "${var.github_owner}/${var.github_repo}"
-
-  # Only jobs from main, or jobs that run in the protected "aws" environment, may assume the role.
+  # Repositories created since mid-2026 send immutable subjects that include the numeric
+  # owner and repository IDs, so a deleted and re-registered name can't assume this role.
+  # Only jobs running in the protected "aws" environment are accepted.
   allowed_subjects = [
-    "repo:${local.repo_full}:ref:refs/heads/main",
-    "repo:${local.repo_full}:environment:${var.github_environment}",
+    "repo:${var.github_owner}@${var.github_owner_id}/${var.github_repo}@${var.github_repo_id}:environment:${var.github_environment}",
   ]
 
   name_prefix = var.project
@@ -56,9 +55,13 @@ data "aws_iam_policy_document" "github_deploy" {
   }
 
   statement {
-    sid       = "StateObjects"
-    actions   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
-    resources = ["${aws_s3_bucket.tfstate.arn}/*"]
+    sid     = "StateObjects"
+    actions = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+    resources = [
+      # Not bootstrap/*: CI must not read or change the layer that defines its own permissions.
+      "${aws_s3_bucket.tfstate.arn}/base/*",
+      "${aws_s3_bucket.tfstate.arn}/app/*",
+    ]
   }
 
   # --- Regional services used by the base and app layers, locked to one region ---
@@ -100,46 +103,24 @@ data "aws_iam_policy_document" "github_deploy" {
     resources = ["*"]
   }
 
-  # Runtime config/secrets for the app (e.g. Grafana password, agent token).
+  # Route 53 and Cloud Map look up the VPC on our behalf, possibly from another region.
   statement {
-    sid       = "ReadProjectParameters"
-    actions   = ["ssm:GetParameter", "ssm:GetParameters", "ssm:GetParametersByPath"]
-    resources = ["arn:aws:ssm:${var.aws_region}:${local.account_id}:parameter/${var.project}/*"]
-  }
-
-  statement {
-    sid       = "DescribeParameters"
-    actions   = ["ssm:DescribeParameters"]
+    sid       = "DescribeVpcs"
+    actions   = ["ec2:DescribeVpcs", "ec2:DescribeRegions"]
     resources = ["*"]
   }
 
-  # --- IAM: only roles/policies prefixed with the project name ---
+  # --- IAM: CI can hand the one existing task role to ECS, but can't create or edit roles ---
   statement {
-    sid = "ManageProjectRoles"
-    actions = [
-      "iam:CreateRole",
-      "iam:DeleteRole",
-      "iam:GetRole",
-      "iam:UpdateRole",
-      "iam:TagRole",
-      "iam:UntagRole",
-      "iam:ListRolePolicies",
-      "iam:ListAttachedRolePolicies",
-      "iam:ListInstanceProfilesForRole",
-      "iam:PutRolePolicy",
-      "iam:GetRolePolicy",
-      "iam:DeleteRolePolicy",
-      "iam:AttachRolePolicy",
-      "iam:DetachRolePolicy",
-      "iam:UpdateAssumeRolePolicy",
-    ]
-    resources = ["arn:aws:iam::${local.account_id}:role/${var.project}-*"]
+    sid       = "ReadEcsExecutionRole"
+    actions   = ["iam:GetRole"]
+    resources = [aws_iam_role.ecs_execution.arn]
   }
 
   statement {
-    sid       = "PassProjectRolesToEcs"
+    sid       = "PassEcsExecutionRole"
     actions   = ["iam:PassRole"]
-    resources = ["arn:aws:iam::${local.account_id}:role/${var.project}-*"]
+    resources = [aws_iam_role.ecs_execution.arn]
 
     condition {
       test     = "StringEquals"
@@ -148,9 +129,9 @@ data "aws_iam_policy_document" "github_deploy" {
     }
   }
 
-  # ECS creates its service-linked role on first use.
+  # AWS services create their service-linked roles on first use.
   statement {
-    sid       = "EcsServiceLinkedRole"
+    sid       = "ServiceLinkedRoles"
     actions   = ["iam:CreateServiceLinkedRole"]
     resources = ["arn:aws:iam::${local.account_id}:role/aws-service-role/*"]
 
@@ -159,13 +140,6 @@ data "aws_iam_policy_document" "github_deploy" {
       variable = "iam:AWSServiceName"
       values   = ["ecs.amazonaws.com", "servicediscovery.amazonaws.com", "ops.apigateway.amazonaws.com"]
     }
-  }
-
-  # Used by the destroy workflow to verify nothing billable is left behind.
-  statement {
-    sid       = "VerifyTaggedResources"
-    actions   = ["tag:GetResources"]
-    resources = ["*"]
   }
 
   # --- Cost guardrails: explicitly forbid the expensive things this project never needs ---

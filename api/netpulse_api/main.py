@@ -1,8 +1,8 @@
 """NetPulse ingestion API.
 
 Routes:
-  POST /api/v1/metrics   agent push (Bearer token)       -> public via API Gateway
-  GET  /api/healthz      liveness                         -> public via API Gateway
+  POST /ingest/v1/metrics   agent push (Bearer token)       -> public via API Gateway
+  GET  /ingest/healthz      liveness                         -> public via API Gateway
   GET  /metrics          Prometheus scrape (no auth)      -> internal only, never routed publicly
 """
 
@@ -55,15 +55,18 @@ def create_app(
             )
 
     app = FastAPI(
-        title="NetPulse API", version="0.1.0", docs_url="/api/docs", openapi_url="/api/openapi.json"
+        title="NetPulse API",
+        version="0.1.0",
+        docs_url="/ingest/docs",
+        openapi_url="/ingest/openapi.json",
     )
 
-    @app.get("/api/healthz")
+    @app.get("/ingest/healthz")
     def healthz() -> dict[str, str]:
         return {"status": "ok"}
 
     @app.post(
-        "/api/v1/metrics",
+        "/ingest/v1/metrics",
         status_code=status.HTTP_202_ACCEPTED,
         dependencies=[Depends(require_token)],
     )

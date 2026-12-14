@@ -38,7 +38,7 @@ async def collect_once(cfg: AgentConfig, client: httpx.AsyncClient) -> dict:
 
 
 async def push(client: httpx.AsyncClient, cfg: AgentConfig, token: str, payload: dict) -> bool:
-    url = str(cfg.api_url).rstrip("/") + "/api/v1/metrics"
+    url = str(cfg.api_url).rstrip("/") + "/ingest/v1/metrics"
     try:
         resp = await client.post(
             url,

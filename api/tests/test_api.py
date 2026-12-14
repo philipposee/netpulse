@@ -74,18 +74,18 @@ def scrape(client: TestClient) -> str:
 
 
 def test_healthz(client):
-    assert client.get("/api/healthz").json() == {"status": "ok"}
+    assert client.get("/ingest/healthz").json() == {"status": "ok"}
 
 
 @pytest.mark.parametrize("headers", [{}, {"Authorization": "Bearer wrong-token-xxxxxxxx"}])
 def test_ingest_rejects_missing_or_wrong_token(client, headers):
-    resp = client.post("/api/v1/metrics", json=payload(), headers=headers)
+    resp = client.post("/ingest/v1/metrics", json=payload(), headers=headers)
     assert resp.status_code == 401
     assert 'netpulse_ingest_requests_total{result="unauthorized"} 1.0' in scrape(client)
 
 
 def test_ingest_accepts_and_exposes_metrics(client):
-    resp = client.post("/api/v1/metrics", json=payload(), headers=AUTH)
+    resp = client.post("/ingest/v1/metrics", json=payload(), headers=AUTH)
     assert resp.status_code == 202
     assert resp.json() == {"ping": 2, "dns": 2, "http": 1}
 
@@ -105,7 +105,7 @@ def test_ingest_accepts_and_exposes_metrics(client):
 
 
 def test_missing_measurements_are_not_exported_as_zero(client):
-    client.post("/api/v1/metrics", json=payload(), headers=AUTH)
+    client.post("/ingest/v1/metrics", json=payload(), headers=AUTH)
     text = scrape(client)
     # The offline host has no RTT; we must not invent a 0 ms latency for it.
     assert 'name="offline-nas",stat="avg"' not in text
@@ -117,7 +117,7 @@ def test_missing_measurements_are_not_exported_as_zero(client):
 
 
 def test_series_expire_after_ttl(client, clock):
-    client.post("/api/v1/metrics", json=payload(), headers=AUTH)
+    client.post("/ingest/v1/metrics", json=payload(), headers=AUTH)
     clock.now += 119
     assert "netpulse_ping_up{" in scrape(client)
 
@@ -137,7 +137,7 @@ def test_series_expire_after_ttl(client, clock):
     ],
 )
 def test_invalid_payloads_are_rejected(client, overrides):
-    resp = client.post("/api/v1/metrics", json=payload(**overrides), headers=AUTH)
+    resp = client.post("/ingest/v1/metrics", json=payload(**overrides), headers=AUTH)
     assert resp.status_code == 422
 
 

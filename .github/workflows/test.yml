@@ -1,9 +1,9 @@
 name: test
 
+# On main this runs as the first step of build-push.yml.
 on:
-  push:
-    branches: [main]
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
@@ -24,9 +24,9 @@ jobs:
       run:
         working-directory: ${{ matrix.component }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
           cache: pip
@@ -56,8 +56,10 @@ jobs:
             context: monitoring/prometheus
           - image: grafana
             context: monitoring/grafana
+          - image: proxy
+            context: proxy
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Validate Prometheus config
         if: matrix.image == 'prometheus'
@@ -69,10 +71,10 @@ jobs:
         if: matrix.image == 'grafana'
         run: for f in monitoring/grafana/dashboards/*.json; do jq empty "$f"; done
 
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Build
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: ${{ matrix.context }}
           push: false
@@ -85,14 +87,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        layer: [bootstrap]   # base and app are added as they are written
+        layer: [bootstrap, base, app]
     defaults:
       run:
         working-directory: terraform/${{ matrix.layer }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: hashicorp/setup-terraform@v3
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         with:
           terraform_version: "~1.15"
 
@@ -104,3 +106,6 @@ jobs:
 
       - name: terraform validate
         run: terraform validate -no-color
+
+      - name: terraform test (mocked AWS)
+        run: terraform test -no-color

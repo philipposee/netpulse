@@ -50,3 +50,9 @@ The API Gateway, VPC Link, Cloud Map namespace and the VPC live in the **persist
 - ➖ More moving parts in Terraform (VPC Link, Cloud Map SRV records, ECS service registry).
 - ➖ The URL is not pretty. Acceptable for a lab.
 - 🔁 If a domain is added later, only the `base` layer changes. The `app` layer stays the same.
+
+## Update 2026-12-14: what changed during implementation
+
+- **An nginx container is the task's single entry point.** An ECS service can register only one port in Cloud Map, but both FastAPI and Grafana must be reachable.
+- **FastAPI moved from `/api/` to `/ingest/`**, because Grafana uses `/api/` for its own requests.
+- **Cloud Map and the route moved to the `app` layer.** The namespace creates a Route 53 hosted zone ($0.50/month), which is not charged if deleted within 12 hours. The `base` layer now has no fixed cost.

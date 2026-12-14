@@ -94,7 +94,7 @@ def test_push_sends_bearer_token_and_reports_result():
             return await runner.push(client, cfg(), "secret-token-123456", {"x": 1})
 
     assert asyncio.run(go(handler)) is True
-    assert seen["url"] == "http://api.local:8000/api/v1/metrics"
+    assert seen["url"] == "http://api.local:8000/ingest/v1/metrics"
     assert seen["auth"] == "Bearer secret-token-123456"
 
     assert asyncio.run(go(lambda r: httpx.Response(401))) is False

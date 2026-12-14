@@ -4,21 +4,20 @@ Home-network monitoring with an ephemeral AWS backend, built as a hands-on DevOp
 
 **Stack:** Python · FastAPI · Prometheus · Grafana · Docker · AWS ECS Fargate (Spot) · API Gateway · Terraform · GitHub Actions (OIDC) · GHCR
 
-> Status: the local stack works (agent → API → Prometheus → Grafana). The Terraform bootstrap layer is written. The AWS base and app layers are next.
+> Status: the local stack works (agent → API → Prometheus → Grafana). The AWS layers and the deploy/destroy workflows are written and pass mocked tests, but have not been deployed yet.
 
 ## Architecture
 
 ```
- Home network                          AWS (eu-central-1)
-┌──────────────────┐                  ┌───────────────────────────────────────────────────────┐
-│ Python agent     │  HTTPS (push)    │ API Gateway HTTP API ──VPC Link──▶ Cloud Map          │
-│ (macOS)          │ ───────────────▶ │  (persistent URL)                    │                 │
-│ ping/DNS/HTTP    │                  │                                      ▼                 │
-└──────────────────┘                  │                     ECS Fargate Spot task (ephemeral)  │
-                                      │                     ┌─────────┬────────────┬─────────┐ │
-  Browser ──── HTTPS ───────────────▶ │                     │ FastAPI │ Prometheus │ Grafana │ │
-                                      │                     └─────────┴────────────┴─────────┘ │
-                                      └───────────────────────────────────────────────────────┘
+ Home network                    AWS (eu-central-1)
+┌────────────────┐              ┌──────────────────────────────────────────────────┐
+│ Python agent   │ HTTPS (push) │ API Gateway ── VPC Link ── Cloud Map             │
+│ (macOS)        │ ───────────▶ │ (persistent URL)               │                 │
+│ ping/DNS/HTTP  │              │                                ▼                 │
+└────────────────┘              │   ECS Fargate Spot task (ephemeral)              │
+                                │   nginx ─┬─ /ingest/ ─▶ FastAPI ◀── Prometheus   │
+  Browser ──── HTTPS ─────────▶ │          └─ /  ───────▶ Grafana ─────────┘       │
+                                └──────────────────────────────────────────────────┘
 ```
 
 - **Push model:** the agent only makes outbound HTTPS calls. No inbound ports, no port forwarding, no VPN.
@@ -29,15 +28,16 @@ Home-network monitoring with an ephemeral AWS backend, built as a hands-on DevOp
 
 | Layer | Lifecycle | Contents | Idle cost |
 |---|---|---|---|
-| `terraform/bootstrap` | one-time, local | S3 state bucket, GitHub OIDC provider + deploy role, AWS Budget | ~$0 |
-| `terraform/base` | persistent | VPC, subnets, SGs, API Gateway, VPC Link, Cloud Map | ~$0–0.50/mo |
-| `terraform/app` | **ephemeral** | ECS cluster, task definition, Fargate Spot service, log groups | $0 when destroyed |
+| `terraform/bootstrap` | one-time, local | S3 state bucket, GitHub OIDC provider, IAM roles, AWS Budget | ~$0 |
+| `terraform/base` | persistent | VPC, subnets, SGs, API Gateway, VPC Link | ~$0 |
+| `terraform/app` | **ephemeral** | ECS cluster, task definition, Fargate Spot service, Cloud Map, routes, logs | $0 when destroyed |
 
 ## Repository layout
 
 ```
 agent/        Local network monitoring agent (runs on macOS)
 api/          FastAPI ingestion service
+proxy/        nginx: one entry point for Grafana and the API
 monitoring/   Prometheus config + Grafana provisioning (dashboards as code)
 terraform/    bootstrap / base / app layers + shared modules
 .github/      CI/CD workflows
@@ -53,13 +53,13 @@ make setup        # virtualenvs for agent + api
 make env          # .env with random secrets, agent/config.yaml from the example
                   # -> edit agent/config.yaml: set your router IP
 make agent-once   # sanity check: collect once and print the JSON (sends nothing)
-make up           # api + prometheus + grafana in Docker
+make up           # the whole stack in Docker
 make agent        # start pushing every 30 s (Ctrl+C to stop)
 ```
 
-Open Grafana at http://localhost:3000 (user `admin`, password in `.env`). Run `make down` to remove everything.
+Open Grafana at http://localhost:3000 (user `admin`, password in `.env`) and the API docs at http://localhost:3000/ingest/docs. Run `make down` to remove everything.
 
-If a port is already in use on your machine, set `NETPULSE_API_PORT`, `NETPULSE_PROMETHEUS_PORT` or `NETPULSE_GRAFANA_PORT` in `.env`.
+If a port is already in use on your machine, set `NETPULSE_PORT` or `NETPULSE_PROMETHEUS_PORT` in `.env`.
 
 The agent runs **natively on macOS**, not in Docker, so it sees the real home network. Ping uses unprivileged ICMP sockets, so it needs no `sudo`.
 
@@ -108,20 +108,41 @@ terraform init -migrate-state -backend-config=../backend.hcl
 rm -f terraform.tfstate terraform.tfstate.backup
 ```
 
-**4. Configure GitHub** (repo → Settings → Secrets and variables → Actions → **Variables**):
+**4. Configure GitHub** (repo → Settings):
+
+- **Environments** → create `aws`, and under *Deployment branches and tags* allow only `main`.
+- **Secrets and variables → Actions → Variables** → add these *repository* variables:
 
 | Variable | Value |
 |---|---|
 | `AWS_DEPLOY_ROLE_ARN` | `terraform output -raw github_deploy_role_arn` |
 | `AWS_REGION` | `eu-central-1` |
 | `TF_STATE_BUCKET` | `terraform output -raw state_bucket` |
+| `MAX_AGE_HOURS` | optional, default `4`: destroy a forgotten deployment after this long |
 
-Also create an Environment named **`aws`** (Settings → Environments). Deploy/destroy jobs run in it.
+**5. Store the app secrets** (copies the token and Grafana password from your `.env` to SSM):
 
-**5. Confirm the AWS Budgets subscription email** you'll receive.
+```bash
+make aws-secrets
+```
+
+**6. Make the images public.** After the first `build-push` run, open each of the four `netpulse-*` packages on your GitHub profile → Package settings → Change visibility → Public.
+
+If you fork this repo, change the `github_*` defaults in `terraform/bootstrap/variables.tf` and `image_registry` in `terraform/app/variables.tf`.
+
+## Deploy, use, destroy
+
+1. **Actions → deploy → Run workflow.** It applies `base` and `app`, waits for healthy containers and runs smoke tests. The Grafana URL is in the run summary.
+2. `make agent-cloud` starts the agent against AWS.
+3. **Actions → destroy → Run workflow** when you are done. An hourly check also destroys deployments older than `MAX_AGE_HOURS`.
+
+The URL stays the same between deployments unless you also destroy the base layer. Metrics history is lost on destroy, and also if AWS reclaims the Spot task.
 
 ## Security notes
 
-- No AWS access keys in GitHub. Actions assume `netpulse-github-deploy` through OIDC, and only from `main` or the `aws` environment of this repo.
-- The deploy role is region-locked, can manage only IAM roles prefixed `netpulse-`, and explicitly **denies** EC2 instances, NAT gateways, Elastic IPs, load balancers, RDS and EKS.
+- No AWS access keys in GitHub. Actions assume `netpulse-github-deploy` through OIDC, only from this repo's `aws` environment. The trust policy includes GitHub's immutable owner and repo IDs.
+- The deploy role can't create or edit IAM roles, or read the bootstrap state. It is limited to one region and explicitly **denied** EC2 instances, NAT gateways, Elastic IPs, load balancers, RDS and EKS.
+- The task accepts traffic only from the API Gateway VPC Link, on one port. The containers have no AWS permissions.
+- App secrets live in SSM Parameter Store. ECS reads them at startup, so they never enter Terraform state.
 - The state bucket is private, versioned, encrypted, and rejects non-TLS requests.
+- GitHub Actions are pinned to commit SHAs.

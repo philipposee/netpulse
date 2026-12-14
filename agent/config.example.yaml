@@ -3,7 +3,7 @@
 # NETPULSE_API_URL, if set, overrides api_url (e.g. the API Gateway URL after a cloud deploy).
 
 agent_id: home-mac
-api_url: http://localhost:8000
+api_url: http://localhost:3000
 interval_seconds: 30
 
 ping:

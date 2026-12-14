@@ -22,6 +22,20 @@ variable "github_repo" {
   default     = "netpulse"
 }
 
+# Public numeric IDs, part of the OIDC subject. Look them up with:
+#   curl -s https://api.github.com/repos/<owner>/<repo>
+variable "github_owner_id" {
+  description = "Numeric GitHub ID of the repository owner."
+  type        = string
+  default     = "6731229"
+}
+
+variable "github_repo_id" {
+  description = "Numeric GitHub ID of the repository."
+  type        = string
+  default     = "1496384003"
+}
+
 variable "github_environment" {
   description = "GitHub Actions environment whose jobs may assume the deploy role."
   type        = string
