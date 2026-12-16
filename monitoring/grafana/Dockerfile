@@ -1,5 +1,5 @@
 # Datasource and dashboards are provisioned from files baked into the image (dashboards as code).
-FROM grafana/grafana:12.4.17
+FROM grafana/grafana:13.4.0
 COPY provisioning /etc/grafana/provisioning
 COPY dashboards /var/lib/grafana/dashboards
 ENV GF_METRICS_ENABLED=false \
