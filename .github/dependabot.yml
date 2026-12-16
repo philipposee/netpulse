@@ -1,0 +1,26 @@
+# Weekly pull requests with newer versions; test.yml checks each one.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: docker
+    directories: [/api, /proxy, /monitoring/prometheus, /monitoring/grafana]
+    schedule:
+      interval: weekly
+    groups:
+      images:
+        patterns: ["*"]
+
+  - package-ecosystem: terraform
+    directories: [/terraform/bootstrap, /terraform/base, /terraform/app]
+    schedule:
+      interval: weekly
+    groups:
+      terraform:
+        patterns: ["*"]

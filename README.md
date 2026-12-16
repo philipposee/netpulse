@@ -126,7 +126,13 @@ rm -f terraform.tfstate terraform.tfstate.backup
 make aws-secrets
 ```
 
-**6. Make the images public.** After the first `build-push` run, open each of the four `netpulse-*` packages on your GitHub profile → Package settings → Change visibility → Public.
+**6. Create the ECS service-linked role**, only if this AWS account has never used ECS (an "already exists" style error is fine):
+
+```bash
+aws iam create-service-linked-role --aws-service-name ecs.amazonaws.com
+```
+
+**7. Make the images public.** After the first `build-push` run, open each of the four `netpulse-*` packages on your GitHub profile → Package settings → Change visibility → Public.
 
 If you fork this repo, change the `github_*` defaults in `terraform/bootstrap/variables.tf` and `image_registry` in `terraform/app/variables.tf`.
 

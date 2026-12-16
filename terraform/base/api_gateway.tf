@@ -23,9 +23,9 @@ resource "aws_apigatewayv2_stage" "default" {
   name        = "$default"
   auto_deploy = true
 
-  # Caps both abuse and cost. A Grafana page load is a burst of roughly 100 requests.
+  # Caps both abuse and cost. A Grafana page load is a short burst of requests.
   default_route_settings {
-    throttling_rate_limit  = 50
+    throttling_rate_limit  = 20
     throttling_burst_limit = 200
   }
 

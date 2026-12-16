@@ -65,7 +65,7 @@ jobs:
         if: matrix.image == 'prometheus'
         run: |
           docker run --rm -v "$PWD/monitoring/prometheus:/cfg:ro" --entrypoint promtool \
-            prom/prometheus:v3.5.0 check config /cfg/prometheus.yml
+            prom/prometheus:v3.13.7 check config /cfg/prometheus.yml
 
       - name: Validate Grafana dashboards are valid JSON
         if: matrix.image == 'grafana'

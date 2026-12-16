@@ -22,6 +22,11 @@ resource "aws_service_discovery_service" "proxy" {
       ttl  = 10
     }
   }
+
+  # ECS reports container health here, so API Gateway only gets healthy tasks.
+  health_check_custom_config {
+    failure_threshold = 1
+  }
 }
 
 resource "aws_apigatewayv2_integration" "proxy" {
